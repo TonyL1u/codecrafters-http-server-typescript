@@ -1,5 +1,7 @@
 import * as net from 'node:net';
 
+import { Glob } from 'bun';
+
 enum HttpMethod {
 	GET = 'GET',
 	POST = 'POST'
@@ -10,20 +12,132 @@ enum HttpStatus {
 	'Not Found' = 404
 }
 
+type HeaderInit = Record<string, string | number>;
+
+interface HttpIncomingMessage {
+	method: HttpMethod;
+	headers: HeaderInit;
+	rawUrl: string;
+	url: string;
+	query: Record<string, string>;
+}
+
+interface HttpServerResponse {
+	writeHead(status: HttpStatus): void;
+	writeHead(status: HeaderInit): void;
+	writeHead(status: HttpStatus, headers: HeaderInit): void;
+	end(): void;
+	// end(buffer: Buffer): void;
+	end(str: string): void;
+}
+
 class HttpServer {
-	#httpVersion = 'HTTP/1.1';
+	#getListenerMap: Record<
+		string,
+		| ((req: HttpIncomingMessage, res: HttpServerResponse) => void)
+		| undefined
+	> = {};
 
-	constructor(private socket: net.Socket) {}
+	constructor(private socket: net.Socket) {
+		socket.on('close', () => {
+			socket.end();
+		});
 
-	setHttpVersion(version: string) {
-		this.#httpVersion = version;
+		this.socket.on('data', (data) => {
+			const [request, ...headersAndBody] = data.toString().split('\r\n');
+			const headers = headersAndBody.slice(0, -2);
+			const [method, target, httpVersion] = request.split(' ');
+			const [url, query] = target.split('?');
+
+			const incomingMessage = {
+				method,
+				headers: headers.reduce((pre, cur) => {
+					const [key, value] = cur.split(': ');
+
+					return { ...pre, [key]: value };
+				}, {}),
+				rawUrl: target,
+				url,
+				query: query
+					? query.split('&').reduce((pre, cur) => {
+							const [key, value] = cur.split('=');
+
+							return { ...pre, [key]: value };
+					  }, {})
+					: {}
+			} as HttpIncomingMessage;
+
+			let responseStatus = HttpStatus.OK;
+			let responseHeaders: HeaderInit = {};
+			switch (method) {
+				case HttpMethod.GET:
+					const matchedUrl =
+						Object.keys(this.#getListenerMap).find((key) => {
+							// support for glob syntax url
+							const glob = new Glob(key);
+
+							return glob.match(url);
+						}) || url;
+					const listener = this.#getListenerMap[matchedUrl];
+
+					if (listener) {
+						listener.call(null, incomingMessage, {
+							writeHead: (...args: any[]) => {
+								let statusOrHeaders: HttpStatus | HeaderInit,
+									headers: HeaderInit;
+								if (args.length === 1) {
+									[statusOrHeaders] = args;
+									if (typeof statusOrHeaders === 'number') {
+										responseStatus = statusOrHeaders;
+									} else {
+										responseHeaders = statusOrHeaders;
+									}
+								} else if (args.length === 2) {
+									[statusOrHeaders, headers] = args;
+									responseStatus =
+										statusOrHeaders as HttpStatus;
+									responseHeaders = headers;
+								}
+							},
+							end: (body?: string) => {
+								const statusLine = `${httpVersion} ${responseStatus} ${HttpStatus[responseStatus]}`;
+								const headersLine = Object.entries(
+									responseHeaders
+								).reduce((pre, [key, value]) => {
+									return `${key}: ${value}\r\n${pre}`;
+								}, '');
+								const bodyLine = body || '';
+								const fullResponse = [
+									statusLine,
+									headersLine,
+									bodyLine
+								].join('\r\n');
+
+								this.socket.write(fullResponse);
+								this.socket.end();
+							}
+						});
+					} else {
+						responseStatus = HttpStatus['Not Found'];
+						this.socket.write(
+							`${httpVersion} ${responseStatus} ${HttpStatus[responseStatus]}\r\n\r\n`
+						);
+						this.socket.end();
+					}
+
+					break;
+				case HttpMethod.POST:
+				default:
+					this.socket.end();
+			}
+		});
 	}
 
-	response(status: HttpStatus) {
-		this.socket.write(
-			`${this.#httpVersion} ${status} ${HttpStatus[status]}\r\n\r\n`
-		);
-		this.socket.end();
+	get(
+		url: string,
+		listener: (req: HttpIncomingMessage, res: HttpServerResponse) => void
+	) {
+		this.#getListenerMap[url] = listener;
 	}
 }
 
@@ -32,27 +146,19 @@ console.log('Logs from your program will appear here!');
 
 // Uncomment this to pass the first stage
 const server = net.createServer((socket) => {
-	const server = new HttpServer(socket);
+	const httpServer = new HttpServer(socket);
 
-	socket.on('close', () => {
-		socket.end();
+	httpServer.get('/', (_, res) => {
+		res.end();
 	});
 
-	socket.on('data', (data) => {
-		const [request] = data.toString().split('\r\n');
-		const [method, target, httpVersion] = request.split(' ');
-
-		server.setHttpVersion(httpVersion);
-		if (method === HttpMethod.GET) {
-			const [path] = target.split('?');
-
-			if (path === '/') {
-				server.response(HttpStatus.OK);
-				return;
-			}
-		}
-
-		server.response(HttpStatus['Not Found']);
+	httpServer.get('/echo/**', (req, res) => {
+		const str = req.url.split('/echo/')[1];
+		res.writeHead({
+			'Content-Type': 'text/plain',
+			'Content-Length': str.length
+		});
+		res.end(str);
 	});
 });
 

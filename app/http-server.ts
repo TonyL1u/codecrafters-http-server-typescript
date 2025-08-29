@@ -14,11 +14,19 @@ import {
 export class HttpServer {
 	static AVAILABLE_COMPRESS_ALGO = ['gzip'];
 
-	#listenerMap: Record<HttpMethod, Record<string, HttpListener | undefined>> =
-		{
-			[HttpMethod.GET]: {},
-			[HttpMethod.POST]: {}
-		};
+	#listenerMap: Record<
+		HttpMethod,
+		Record<
+			string,
+			{
+				listener: HttpListener | undefined;
+				middlewares?: HttpServerMiddleware[];
+			}
+		>
+	> = {
+		[HttpMethod.GET]: {},
+		[HttpMethod.POST]: {}
+	};
 	#middlewares: HttpServerMiddleware[] = [];
 
 	constructor(private socket: net.Socket) {
@@ -32,6 +40,10 @@ export class HttpServer {
 			const requestBody = headersAndBody.at(-1);
 			const [method, target, httpVersion] = request.split(' ');
 			const [url, query] = target.split('?');
+
+			let responseStatus = HttpStatus.OK;
+			let responseHeaders: HeaderInit = {};
+			let responseBody: BodyInit | undefined;
 			const incomingMessage = {
 				url,
 				rawUrl: target,
@@ -50,13 +62,9 @@ export class HttpServer {
 					  }, {})
 					: {}
 			} as Readonly<HttpIncomingMessage>;
-
-			let responseStatus = HttpStatus.OK;
-			let responseHeaders: HeaderInit = {};
-			let responseBody: BodyInit | undefined;
 			// support for glob syntax url
 			const listener = this.#getActualListener(method as HttpMethod, url);
-			if (listener) {
+			if (listener?.listener) {
 				const writeHead = (...args: any[]) => {
 					let statusOrHeaders: HttpStatus | HeaderInit,
 						headers: HeaderInit;
@@ -80,11 +88,14 @@ export class HttpServer {
 					}
 				};
 
-				listener.call(null, incomingMessage, {
+				listener.listener.call(null, incomingMessage, {
 					writeHead,
 					end: (body?: BodyInit) => {
 						responseBody = body;
-						this.#middlewares.forEach((middleware) => {
+						[
+							...this.#middlewares,
+							...(listener.middlewares || [])
+						].forEach((middleware) => {
 							middleware.call(null, incomingMessage, {
 								writeHead,
 								body: responseBody,
@@ -121,12 +132,26 @@ export class HttpServer {
 		});
 	}
 
-	get(url: string, listener: HttpListener) {
-		this.#listenerMap.GET[url] = listener;
+	get(
+		url: string,
+		listener: HttpListener,
+		options?: { middlewares?: HttpServerMiddleware[] }
+	) {
+		this.#listenerMap.GET[url] = {
+			listener,
+			middlewares: options?.middlewares
+		};
 	}
 
-	post(url: string, listener: HttpListener) {
-		this.#listenerMap.POST[url] = listener;
+	post(
+		url: string,
+		listener: HttpListener,
+		options?: { middlewares?: HttpServerMiddleware[] }
+	) {
+		this.#listenerMap.POST[url] = {
+			listener,
+			middlewares: options?.middlewares
+		};
 	}
 
 	use(plugin: HttpServerMiddleware) {

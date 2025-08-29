@@ -15,21 +15,23 @@ console.log('Logs from your program will appear here!');
 const server = net.createServer((socket) => {
 	const httpServer = new HttpServer(socket);
 
-	httpServer.use(gzip);
-
 	httpServer.get('/', (_, res) => {
 		res.end();
 	});
 
-	httpServer.get('/echo/**', (req, res) => {
-		const { url } = req;
-		const str = url.split('/echo/')[1];
-		res.writeHead({
-			'Content-Type': 'text/plain',
-			'Content-Length': `${str.length}`
-		});
-		res.end(str);
-	});
+	httpServer.get(
+		'/echo/**',
+		(req, res) => {
+			const { url } = req;
+			const str = url.split('/echo/')[1];
+			res.writeHead({
+				'Content-Type': 'text/plain',
+				'Content-Length': `${str.length}`
+			});
+			res.end(str);
+		},
+		{ middlewares: [gzip] }
+	);
 
 	httpServer.get('/user-agent', (req, res) => {
 		const { headers } = req;

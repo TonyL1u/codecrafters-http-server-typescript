@@ -1,6 +1,10 @@
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import * as net from 'node:net';
 
 import { Glob } from 'bun';
+
+const args = process.argv.slice(2);
 
 enum HttpMethod {
 	GET = 'GET',
@@ -168,6 +172,24 @@ const server = net.createServer((socket) => {
 			'Content-Length': ua.length
 		});
 		res.end(ua);
+	});
+
+	httpServer.get('/files/**', (req, res) => {
+		const { url } = req;
+		const [_, directory] = args;
+		const fileName = url.split('/files/')[1];
+		const filePath = path.resolve(directory, fileName);
+		if (!fs.existsSync(filePath)) {
+			res.writeHead(HttpStatus['Not Found']);
+			res.end();
+		} else {
+			const content = fs.readFileSync(filePath, 'utf-8');
+			res.writeHead({
+				'Content-Type': 'application/octet-stream',
+				'Content-Length': content.length
+			});
+			res.end(content);
+		}
 	});
 });
 

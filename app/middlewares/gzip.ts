@@ -15,13 +15,14 @@ export const gzip: HttpServerMiddleware = (req, res) => {
 
 	if (availableEncoding) {
 		res.writeHead({ 'Content-Encoding': availableEncoding });
+		if (body) {
+			const compressed = zlib.gzipSync(body);
+			res.writeHead({ 'Content-Length': `${compressed.length}` });
+			next(compressed);
+
+			return;
+		}
 	}
 
-	if (body) {
-		const compressed = zlib.gzipSync(body);
-		res.writeHead({ 'Content-Length': `${compressed.length}` });
-		next(compressed);
-	} else {
-		next();
-	}
+	next();
 };

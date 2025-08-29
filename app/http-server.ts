@@ -62,7 +62,6 @@ export class HttpServer {
 					  }, {})
 					: {}
 			} as Readonly<HttpIncomingMessage>;
-			// support for glob syntax url
 			const listener = this.#getActualListener(method as HttpMethod, url);
 			if (listener?.listener) {
 				const writeHead = (...args: any[]) => {
@@ -164,6 +163,7 @@ export class HttpServer {
 
 		const matchedUrl =
 			Object.keys(listeners).find((key) => {
+				// support for glob syntax url
 				const glob = new Glob(key);
 
 				return glob.match(url);

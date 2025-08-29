@@ -48,7 +48,6 @@ class HttpServer {
 			const headers = headersAndBody.slice(0, -2);
 			const [method, target, httpVersion] = request.split(' ');
 			const [url, query] = target.split('?');
-
 			const incomingMessage = {
 				method,
 				headers: headers.reduce((pre, cur) => {
@@ -159,6 +158,16 @@ const server = net.createServer((socket) => {
 			'Content-Length': str.length
 		});
 		res.end(str);
+	});
+
+	httpServer.get('/user-agent', (req, res) => {
+		const { headers } = req;
+		const ua = headers['User-Agent'] as string;
+		res.writeHead({
+			'Content-Type': 'text/plain',
+			'Content-Length': ua.length
+		});
+		res.end(ua);
 	});
 });
 

@@ -13,16 +13,18 @@ enum HttpMethod {
 
 enum HttpStatus {
 	OK = 200,
+	Created = 201,
 	'Not Found' = 404
 }
 
 type HeaderInit = Record<string, string | number>;
 
 interface HttpIncomingMessage {
+	url: string;
+	rawUrl: string;
 	method: HttpMethod;
 	headers: HeaderInit;
-	rawUrl: string;
-	url: string;
+	body?: string;
 	query: Record<string, string>;
 }
 
@@ -35,12 +37,13 @@ interface HttpServerResponse {
 	end(str: string): void;
 }
 
+type Listener = (req: HttpIncomingMessage, res: HttpServerResponse) => void;
+
 class HttpServer {
-	#getListenerMap: Record<
-		string,
-		| ((req: HttpIncomingMessage, res: HttpServerResponse) => void)
-		| undefined
-	> = {};
+	#listenerMap: Record<HttpMethod, Record<string, Listener | undefined>> = {
+		[HttpMethod.GET]: {},
+		[HttpMethod.POST]: {}
+	};
 
 	constructor(private socket: net.Socket) {
 		socket.on('close', () => {
@@ -49,18 +52,20 @@ class HttpServer {
 
 		this.socket.on('data', (data) => {
 			const [request, ...headersAndBody] = data.toString().split('\r\n');
-			const headers = headersAndBody.slice(0, -2);
+			const requestHeaders = headersAndBody.slice(0, -2);
+			const requestBody = headersAndBody.at(-1);
 			const [method, target, httpVersion] = request.split(' ');
 			const [url, query] = target.split('?');
 			const incomingMessage = {
+				url,
+				rawUrl: target,
 				method,
-				headers: headers.reduce((pre, cur) => {
+				headers: requestHeaders.reduce((pre, cur) => {
 					const [key, value] = cur.split(': ');
 
 					return { ...pre, [key]: value };
 				}, {}),
-				rawUrl: target,
-				url,
+				body: requestBody,
 				query: query
 					? query.split('&').reduce((pre, cur) => {
 							const [key, value] = cur.split('=');
@@ -72,75 +77,75 @@ class HttpServer {
 
 			let responseStatus = HttpStatus.OK;
 			let responseHeaders: HeaderInit = {};
-			switch (method) {
-				case HttpMethod.GET:
-					const matchedUrl =
-						Object.keys(this.#getListenerMap).find((key) => {
-							// support for glob syntax url
-							const glob = new Glob(key);
 
-							return glob.match(url);
-						}) || url;
-					const listener = this.#getListenerMap[matchedUrl];
-
-					if (listener) {
-						listener.call(null, incomingMessage, {
-							writeHead: (...args: any[]) => {
-								let statusOrHeaders: HttpStatus | HeaderInit,
-									headers: HeaderInit;
-								if (args.length === 1) {
-									[statusOrHeaders] = args;
-									if (typeof statusOrHeaders === 'number') {
-										responseStatus = statusOrHeaders;
-									} else {
-										responseHeaders = statusOrHeaders;
-									}
-								} else if (args.length === 2) {
-									[statusOrHeaders, headers] = args;
-									responseStatus =
-										statusOrHeaders as HttpStatus;
-									responseHeaders = headers;
-								}
-							},
-							end: (body?: string) => {
-								const statusLine = `${httpVersion} ${responseStatus} ${HttpStatus[responseStatus]}`;
-								const headersLine = Object.entries(
-									responseHeaders
-								).reduce((pre, [key, value]) => {
-									return `${key}: ${value}\r\n${pre}`;
-								}, '');
-								const bodyLine = body || '';
-								const fullResponse = [
-									statusLine,
-									headersLine,
-									bodyLine
-								].join('\r\n');
-
-								this.socket.write(fullResponse);
-								this.socket.end();
+			// support for glob syntax url
+			const listener = this.#getActualListener(method as HttpMethod, url);
+			if (listener) {
+				listener.call(null, incomingMessage, {
+					writeHead: (...args: any[]) => {
+						let statusOrHeaders: HttpStatus | HeaderInit,
+							headers: HeaderInit;
+						if (args.length === 1) {
+							[statusOrHeaders] = args;
+							if (typeof statusOrHeaders === 'number') {
+								responseStatus = statusOrHeaders;
+							} else {
+								responseHeaders = statusOrHeaders;
 							}
-						});
-					} else {
-						responseStatus = HttpStatus['Not Found'];
-						this.socket.write(
-							`${httpVersion} ${responseStatus} ${HttpStatus[responseStatus]}\r\n\r\n`
-						);
+						} else if (args.length === 2) {
+							[statusOrHeaders, headers] = args;
+							responseStatus = statusOrHeaders as HttpStatus;
+							responseHeaders = headers;
+						}
+					},
+					end: (body?: string) => {
+						const statusLine = `${httpVersion} ${responseStatus} ${HttpStatus[responseStatus]}`;
+						const headersLine = Object.entries(
+							responseHeaders
+						).reduce((pre, [key, value]) => {
+							return `${key}: ${value}\r\n${pre}`;
+						}, '');
+						const bodyLine = body || '';
+						const fullResponse = [
+							statusLine,
+							headersLine,
+							bodyLine
+						].join('\r\n');
+
+						this.socket.write(fullResponse);
 						this.socket.end();
 					}
-
-					break;
-				case HttpMethod.POST:
-				default:
-					this.socket.end();
+				});
+			} else {
+				responseStatus = HttpStatus['Not Found'];
+				this.socket.write(
+					`${httpVersion} ${responseStatus} ${HttpStatus[responseStatus]}\r\n\r\n`
+				);
+				this.socket.end();
 			}
 		});
 	}
 
-	get(
-		url: string,
-		listener: (req: HttpIncomingMessage, res: HttpServerResponse) => void
-	) {
-		this.#getListenerMap[url] = listener;
+	get(url: string, listener: Listener) {
+		this.#listenerMap.GET[url] = listener;
+	}
+
+	post(url: string, listener: Listener) {
+		this.#listenerMap.POST[url] = listener;
+	}
+
+	#getActualListener(method: HttpMethod, url: string) {
+		const listeners = this.#listenerMap[method];
+		if (!listeners) return;
+
+		const matchedUrl =
+			Object.keys(listeners).find((key) => {
+				const glob = new Glob(key);
+
+				return glob.match(url);
+			}) || url;
+
+		return listeners[matchedUrl];
 	}
 }
 
@@ -179,6 +184,7 @@ const server = net.createServer((socket) => {
 		const [_, directory] = args;
 		const fileName = url.split('/files/')[1];
 		const filePath = path.resolve(directory, fileName);
+
 		if (!fs.existsSync(filePath)) {
 			res.writeHead(HttpStatus['Not Found']);
 			res.end();
@@ -190,6 +196,17 @@ const server = net.createServer((socket) => {
 			});
 			res.end(content);
 		}
+	});
+
+	httpServer.post('/files/**', (req, res) => {
+		const { url, body } = req;
+		const [_, directory] = args;
+		const fileName = url.split('/files/')[1];
+		const filePath = path.resolve(directory, fileName);
+
+		body && fs.writeFileSync(filePath, body);
+		res.writeHead(HttpStatus.Created);
+		res.end();
 	});
 });
 

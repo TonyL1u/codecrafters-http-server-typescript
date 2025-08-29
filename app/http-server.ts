@@ -93,19 +93,21 @@ export class HttpServer {
 								}
 							});
 						});
-
-						const statusLine = `${httpVersion} ${responseStatus} ${HttpStatus[responseStatus]}`;
-						const headersLine = Object.entries(
-							responseHeaders
-						).reduce((pre, [key, value]) => {
-							return `${key}: ${value}\r\n${pre}`;
-						}, '');
-						const bodyLine = responseBody || '';
-						const fullResponse = Buffer.from(
-							[statusLine, headersLine, bodyLine].join('\r\n')
+						// write status
+						this.socket.write(
+							`${httpVersion} ${responseStatus} ${HttpStatus[responseStatus]}\r\n`
 						);
-
-						this.socket.write(fullResponse);
+						// write headers
+						this.socket.write(
+							`${Object.entries(responseHeaders).reduce(
+								(pre, [key, value]) => {
+									return `${key}: ${value}\r\n${pre}`;
+								},
+								''
+							)}\r\n`
+						);
+						// write body
+						this.socket.write(responseBody || '');
 						this.socket.end();
 					}
 				});

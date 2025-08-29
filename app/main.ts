@@ -171,9 +171,14 @@ const server = net.createServer((socket) => {
 	httpServer.get('/echo/**', (req, res) => {
 		const { url, headers } = req;
 		const str = url.split('/echo/')[1];
-		const acceptEncoding = headers['Accept-Encoding'];
-		if (HttpServer.AVAILABLE_COMPRESS_ALGO.includes(acceptEncoding)) {
-			res.writeHead({ 'Content-Encoding': acceptEncoding });
+		const acceptEncoding = headers['Accept-Encoding']
+			.split(' ')
+			.map((encoding) => encoding.trim());
+		const availableEncoding = HttpServer.AVAILABLE_COMPRESS_ALGO.find(
+			(algo) => acceptEncoding.includes(algo)
+		);
+		if (availableEncoding) {
+			res.writeHead({ 'Content-Encoding': availableEncoding });
 		}
 		res.writeHead({
 			'Content-Type': 'text/plain',

@@ -17,7 +17,7 @@ enum HttpStatus {
 	'Not Found' = 404
 }
 
-type HeaderInit = Record<string, string | number>;
+type HeaderInit = Record<string, string>;
 
 interface HttpIncomingMessage {
 	url: string;
@@ -40,6 +40,8 @@ interface HttpServerResponse {
 type Listener = (req: HttpIncomingMessage, res: HttpServerResponse) => void;
 
 class HttpServer {
+	static AVAILABLE_COMPRESS_ALGO = ['gzip'];
+
 	#listenerMap: Record<HttpMethod, Record<string, Listener | undefined>> = {
 		[HttpMethod.GET]: {},
 		[HttpMethod.POST]: {}
@@ -90,12 +92,18 @@ class HttpServer {
 							if (typeof statusOrHeaders === 'number') {
 								responseStatus = statusOrHeaders;
 							} else {
-								responseHeaders = statusOrHeaders;
+								responseHeaders = {
+									...responseHeaders,
+									...statusOrHeaders
+								};
 							}
 						} else if (args.length === 2) {
 							[statusOrHeaders, headers] = args;
 							responseStatus = statusOrHeaders as HttpStatus;
-							responseHeaders = headers;
+							responseHeaders = {
+								...responseHeaders,
+								...headers
+							};
 						}
 					},
 					end: (body?: string) => {
@@ -161,20 +169,25 @@ const server = net.createServer((socket) => {
 	});
 
 	httpServer.get('/echo/**', (req, res) => {
-		const str = req.url.split('/echo/')[1];
+		const { url, headers } = req;
+		const str = url.split('/echo/')[1];
+		const acceptEncoding = headers['Accept-Encoding'];
+		if (HttpServer.AVAILABLE_COMPRESS_ALGO.includes(acceptEncoding)) {
+			res.writeHead({ 'Content-Encoding': acceptEncoding });
+		}
 		res.writeHead({
 			'Content-Type': 'text/plain',
-			'Content-Length': str.length
+			'Content-Length': `${str.length}`
 		});
 		res.end(str);
 	});
 
 	httpServer.get('/user-agent', (req, res) => {
 		const { headers } = req;
-		const ua = headers['User-Agent'] as string;
+		const ua = headers['User-Agent'];
 		res.writeHead({
 			'Content-Type': 'text/plain',
-			'Content-Length': ua.length
+			'Content-Length': `${ua.length}`
 		});
 		res.end(ua);
 	});
@@ -192,7 +205,7 @@ const server = net.createServer((socket) => {
 			const content = fs.readFileSync(filePath, 'utf-8');
 			res.writeHead({
 				'Content-Type': 'application/octet-stream',
-				'Content-Length': content.length
+				'Content-Length': `${content.length}`
 			});
 			res.end(content);
 		}

@@ -12,9 +12,13 @@ console.log('Logs from your program will appear here!');
 
 const server = new HttpServer();
 
-server.get('/', (_, res) => {
-	res.end();
-});
+server.get(
+	'/',
+	(_, res) => {
+		res.end();
+	},
+	{ persistent: true }
+);
 
 server.get(
 	'/echo/**',

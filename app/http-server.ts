@@ -8,7 +8,8 @@ import {
 	type BodyInit,
 	type HttpIncomingMessage,
 	type HttpServerMiddleware,
-	type HttpListener
+	type HttpListener,
+	type ListenerOptions
 } from './types';
 
 export class HttpServer {
@@ -21,7 +22,7 @@ export class HttpServer {
 			string,
 			{
 				listener: HttpListener | undefined;
-				middlewares?: HttpServerMiddleware[];
+				options?: ListenerOptions;
 			}
 		>
 	> = {
@@ -98,9 +99,11 @@ export class HttpServer {
 						writeHead,
 						end: (body?: BodyInit) => {
 							responseBody = body;
+							const { middlewares, persistent = false } =
+								listener.options || {};
 							[
 								...this.#middlewares,
-								...(listener.middlewares || [])
+								...(middlewares || [])
 							].forEach((middleware) => {
 								middleware.call(null, incomingMessage, {
 									writeHead,
@@ -125,7 +128,7 @@ export class HttpServer {
 							);
 							// write body
 							socket.write(responseBody || '');
-							socket.end();
+							if (!persistent) socket.end();
 						}
 					});
 				} else {
@@ -139,26 +142,12 @@ export class HttpServer {
 		});
 	}
 
-	get(
-		url: string,
-		listener: HttpListener,
-		options?: { middlewares?: HttpServerMiddleware[] }
-	) {
-		this.#listenerMap.GET[url] = {
-			listener,
-			middlewares: options?.middlewares
-		};
+	get(url: string, listener: HttpListener, options?: ListenerOptions) {
+		this.#listenerMap.GET[url] = { listener, options };
 	}
 
-	post(
-		url: string,
-		listener: HttpListener,
-		options?: { middlewares?: HttpServerMiddleware[] }
-	) {
-		this.#listenerMap.POST[url] = {
-			listener,
-			middlewares: options?.middlewares
-		};
+	post(url: string, listener: HttpListener, options?: ListenerOptions) {
+		this.#listenerMap.POST[url] = { listener, options };
 	}
 
 	use(plugin: HttpServerMiddleware) {

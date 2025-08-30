@@ -27,7 +27,7 @@ server.get(
 		});
 		res.end(str);
 	},
-	{ middlewares: [gzip] }
+	{ middlewares: [gzip], persistent: true }
 );
 
 server.get('/user-agent', (req, res) => {

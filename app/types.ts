@@ -43,3 +43,8 @@ export type HttpListener = (
 	req: Readonly<HttpIncomingMessage>,
 	res: HttpServerResponse
 ) => void;
+
+export interface ListenerOptions {
+	middlewares?: HttpServerMiddleware[];
+	persistent?: boolean;
+}

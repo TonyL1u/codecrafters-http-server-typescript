@@ -3,7 +3,7 @@ import * as path from 'node:path';
 
 import { HttpServer } from './http-server';
 import { HttpStatus } from './types';
-import { gzip } from './middlewares';
+import { connection, gzip } from './middlewares';
 
 const args = process.argv.slice(2);
 
@@ -11,6 +11,8 @@ const args = process.argv.slice(2);
 console.log('Logs from your program will appear here!');
 
 const server = new HttpServer();
+
+server.use(connection);
 
 server.get(
 	'/',

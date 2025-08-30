@@ -26,6 +26,7 @@ export interface HttpServerResponse {
 	writeHead(status: HttpStatus): void;
 	writeHead(status: HeaderInit): void;
 	writeHead(status: HttpStatus, headers: HeaderInit): void;
+	writeHead(key: string, value: string): void;
 	end(): void;
 	end(buffer: Buffer): void;
 	end(str: string): void;

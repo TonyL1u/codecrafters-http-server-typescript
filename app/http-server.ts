@@ -73,8 +73,8 @@ export class HttpServer {
 				);
 				if (listener?.listener) {
 					const writeHead = (...args: any[]) => {
-						let statusOrHeaders: HttpStatus | HeaderInit,
-							headers: HeaderInit;
+						let statusOrHeaders: HttpStatus | HeaderInit | string,
+							headers: HeaderInit | string;
 						if (args.length === 1) {
 							[statusOrHeaders] = args;
 							if (typeof statusOrHeaders === 'number') {
@@ -82,16 +82,26 @@ export class HttpServer {
 							} else {
 								responseHeaders = {
 									...responseHeaders,
-									...statusOrHeaders
+									...(statusOrHeaders as HeaderInit)
 								};
 							}
 						} else if (args.length === 2) {
 							[statusOrHeaders, headers] = args;
-							responseStatus = statusOrHeaders as HttpStatus;
-							responseHeaders = {
-								...responseHeaders,
-								...headers
-							};
+							if (
+								typeof statusOrHeaders === 'string' &&
+								typeof headers === 'string'
+							) {
+								responseHeaders = {
+									...responseHeaders,
+									[statusOrHeaders]: headers
+								};
+							} else {
+								responseStatus = statusOrHeaders as HttpStatus;
+								responseHeaders = {
+									...responseHeaders,
+									...(headers as HeaderInit)
+								};
+							}
 						}
 					};
 
@@ -128,7 +138,13 @@ export class HttpServer {
 							);
 							// write body
 							socket.write(responseBody || '');
-							if (!persistent) socket.end();
+							if (
+								!persistent ||
+								incomingMessage.headers['Connection'] ===
+									'Close'
+							) {
+								socket.end();
+							}
 						}
 					});
 				} else {

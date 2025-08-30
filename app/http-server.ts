@@ -141,7 +141,7 @@ export class HttpServer {
 							if (
 								!persistent ||
 								incomingMessage.headers['Connection'] ===
-									'Close'
+									'close'
 							) {
 								socket.end();
 							}

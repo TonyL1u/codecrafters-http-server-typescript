@@ -30,15 +30,19 @@ server.get(
 	{ middlewares: [gzip], persistent: true }
 );
 
-server.get('/user-agent', (req, res) => {
-	const { headers } = req;
-	const ua = headers['User-Agent']!;
-	res.writeHead({
-		'Content-Type': 'text/plain',
-		'Content-Length': `${ua.length}`
-	});
-	res.end(ua);
-});
+server.get(
+	'/user-agent',
+	(req, res) => {
+		const { headers } = req;
+		const ua = headers['User-Agent']!;
+		res.writeHead({
+			'Content-Type': 'text/plain',
+			'Content-Length': `${ua.length}`
+		});
+		res.end(ua);
+	},
+	{ persistent: true }
+);
 
 server.get('/files/**', (req, res) => {
 	const { url } = req;
